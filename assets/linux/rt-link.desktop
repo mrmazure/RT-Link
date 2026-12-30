@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RT Link
+Comment=Contrôle à distance pour RT One
+Exec=rt-link
+Icon=rt-link
+Terminal=false
+Categories=AudioVideo;Audio;Network;
+StartupWMClass=rt-link

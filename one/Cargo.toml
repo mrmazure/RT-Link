@@ -1,0 +1,21 @@
+[package]
+name = "rt-bricks"
+version = "0.1.0"
+edition = "2021"
+description = "Fenêtres de RT One reprises dans RT Link"
+
+[dependencies]
+eframe = "0.29.1"
+egui = "0.29.1"
+rodio = { version = "0.20.1", features = ["symphonia-aac", "symphonia-isomp4"] }
+symphonia = { version = "0.5.5", default-features = false, features = ["aac", "alac", "isomp4"] }
+hound = "3.5.1"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+lofty = "0.22"
+rt-macros = { path = "macros" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
