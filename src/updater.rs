@@ -1,4 +1,4 @@
-//! Vérification des mises à jour, reprise de RT One : même serveur, avec `app=rtlink`.
+//! Vérification des mises à jour, reprise de RT One : même serveur, avec `app=rtvoip`.
 
 use chrono::Local;
 use serde_json::Value;
@@ -9,7 +9,7 @@ pub const BASE_URL: &str = "https://www.radiotools.be/rtone/down/";
 pub const UPDATE_URL: &str = "https://www.radiotools.be/rtone/down/version.php";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Dernière version publiée de RT Link pour ce système.
+/// Dernière version publiée de RT Voip pour ce système.
 #[derive(Clone, Debug)]
 pub struct UpdateInfo {
     pub version: String,
@@ -23,10 +23,10 @@ pub struct UpdateInfo {
 
 impl UpdateInfo {
     /// Empreinte du fichier, à comparer une fois téléchargé (`certutil -hashfile fichier SHA256`, `shasum -a 256`).
-    pub fn print(&self, ui: &mut eframe::egui::Ui) {
+    pub fn print(&self, ui: &mut egui::Ui) {
         if let Some(h) = &self.sha256 {
-            let text = eframe::egui::RichText::new(tf!("Empreinte SHA-256 : {h}")).size(10.0).color(crate::theme::MUTED());
-            ui.add(eframe::egui::Label::new(text).selectable(true).wrap());
+            let text = egui::RichText::new(tf!("Empreinte SHA-256 : {h}")).size(10.0).color(crate::theme::MUTED());
+            ui.add(egui::Label::new(text).selectable(true).wrap());
         }
     }
     /// Fichier, taille et date, sur une ligne.
@@ -143,12 +143,12 @@ fn fetch_latest() -> Result<UpdateInfo, String> {
         "linux"
     };
     let req_url = format!(
-        "{UPDATE_URL}?app=rtlink&current={}&os={os_tag}",
+        "{UPDATE_URL}?app=rtvoip&current={}&os={os_tag}",
         display_version(CURRENT_VERSION)
     );
     let resp = agent
         .get(&req_url)
-        .set("User-Agent", &format!("RT-Link/{}", display_version(CURRENT_VERSION)))
+        .set("User-Agent", &format!("RT-Voip/{}", display_version(CURRENT_VERSION)))
         .set("Accept", "application/json")
         .call()
         .map_err(|e| match e {
@@ -161,18 +161,18 @@ fn fetch_latest() -> Result<UpdateInfo, String> {
         .into_string()
         .map_err(|e| tf!("Réponse illisible : {e}"))?;
     let v: Value = serde_json::from_str(&body).map_err(|_| t!("Réponse invalide du serveur.").to_string())?;
-    pick(&v, os_tag).ok_or_else(|| t!("aucune version de RT Link pour ce système sur le serveur.").to_string())
+    pick(&v, os_tag).ok_or_else(|| t!("aucune version de RT Voip pour ce système sur le serveur.").to_string())
 }
 
-/// Version de RT Link pour ce système. Les champs communs (« version », « file ») ne servent pas : sans
+/// Version de RT Voip pour ce système. Les champs communs (« version », « file ») ne servent pas : sans
 /// fichier pour Mac, le serveur y met celui de Windows.
 fn pick(v: &Value, os: &str) -> Option<UpdateInfo> {
-    let text = |k: &str| v[format!("rtlink_{os}_{k}")].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let text = |k: &str| v[format!("rtvoip_{os}_{k}")].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
     let version = text("version")?;
     let file = text("file").unwrap_or_default();
     // Seulement une adresse web : elle est ouverte telle quelle.
     let url = text("url").filter(|u| safe_url(u)).or_else(|| Some(format!("{BASE_URL}{file}")).filter(|u| !file.is_empty() && safe_url(u)))?;
-    Some(UpdateInfo { version, file, url, size: v[format!("rtlink_{os}_size")].as_u64(), date: text("date"), sha256: text("sha256").filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())) })
+    Some(UpdateInfo { version, file, url, size: v[format!("rtvoip_{os}_size")].as_u64(), date: text("date"), sha256: text("sha256").filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())) })
 }
 
 /// Seul le site officiel, en HTTPS, et sans caractère inattendu.
@@ -246,7 +246,6 @@ fn shell_open(target: &str) {
 /// Ouvre l'URL de téléchargement dans le navigateur par défaut.
 pub fn open_download(url: &str) {
     if !safe_url(url) {
-        rt_bricks::logger::log("ERROR", "Adresse de mise à jour refusée : elle n'est pas sur radiotools.be");
         return;
     }
     #[cfg(target_os = "windows")]
@@ -265,21 +264,14 @@ pub fn open_download(url: &str) {
 mod tests {
     use super::*;
 
-    /// Réponse réelle du serveur le 26/12/2026 : pas encore de version Mac.
+    /// Réponse de version.php avec un fichier Windows et un fichier Linux, mais rien pour Mac.
     #[test]
     fn lit_la_reponse_du_serveur() {
-        let v: Value = serde_json::from_str(r#"{"version":"1.0","file":"rtlink_win_1.0.exe","rtlink_win_version":"1.0","rtlink_win_file":"rtlink_win_1.0.exe","rtlink_win_url":"https://www.radiotools.be/rtone/down/rtlink_win_1.0.exe","rtlink_win_size":15129088,"rtlink_win_date":"2026-12-25"}"#).unwrap();
+        let v: Value = serde_json::from_str(r#"{"version":"1.1","file":"rtvoip_win_1.1.exe","rtlink_mac_version":"3.0","rtlink_mac_file":"rtlink_mac_3.0.zip","rtvoip_win_version":"1.1","rtvoip_win_file":"rtvoip_win_1.1.exe","rtvoip_win_url":"https://www.radiotools.be/rtone/down/rtvoip_win_1.1.exe","rtvoip_win_size":18536448,"rtvoip_win_date":"2026-12-30","rtvoip_linux_version":"1.0","rtvoip_linux_file":"rtvoip_linux_1.0.deb","rtvoip_linux_url":"https://ailleurs.example/x.deb"}"#).unwrap();
         let w = pick(&v, "win").unwrap();
-        assert_eq!((w.version.as_str(), w.url.as_str(), w.size), ("1.0", "https://www.radiotools.be/rtone/down/rtlink_win_1.0.exe", Some(15129088)));
-        assert!(pick(&v, "mac").is_none());
-    }
-
-    /// Réponse du serveur le 27/12/2026 (abrégée) : version Linux publiée.
-    #[test]
-    fn lit_la_version_linux() {
-        let v: Value = serde_json::from_str(r#"{"version":"1.0","file":"rtlink_win_1.0.exe","rtlink_linux_version":"1.0","rtlink_linux_file":"rtlink_linux_1.0.deb","rtlink_linux_url":"https://www.radiotools.be/rtone/down/rtlink_linux_1.0.deb","rtlink_linux_size":11675528,"rtlink_linux_date":"2026-12-27"}"#).unwrap();
-        let l = pick(&v, "linux").unwrap();
-        assert_eq!((l.version.as_str(), l.url.as_str(), l.size), ("1.0", "https://www.radiotools.be/rtone/down/rtlink_linux_1.0.deb", Some(11675528)));
+        assert_eq!((w.version.as_str(), w.url.as_str(), w.size), ("1.1", "https://www.radiotools.be/rtone/down/rtvoip_win_1.1.exe", Some(18536448)));
+        assert_eq!(pick(&v, "linux").unwrap().url, "https://www.radiotools.be/rtone/down/rtvoip_linux_1.0.deb", "jamais une adresse d'un autre site");
+        assert!(pick(&v, "mac").is_none(), "ni le fichier Windows, ni celui de RT Link");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Mac : Pomme+Q, et « Quitter » dans le menu ou le Dock, ferment comme le bouton de la fenêtre.
 //!
 //! Sans cela, macOS arrête le programme aussitôt : ni question, ni dernière sauvegarde, ni arrêt des plugins.
-//! Même fichier dans RT One et RT Link.
+//! Même fichier dans RT One, RT Link et RT Voip.
 
 use egui::{ViewportCommand, ViewportId};
 use objc2::ffi::class_addMethod;
