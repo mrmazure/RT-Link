@@ -132,9 +132,8 @@ impl App {
                 self.recorder.disarm();
                 self.recorder.error = None;
             }
-            if !self.recorder.is_armed() && self.recorder.error.is_none() {
+            if self.recorder.due() {
                 self.recorder.arm(device);
-                self.recorder.armed_device = device.into();
             }
         }
         self.recorder.error.clone()
@@ -403,6 +402,13 @@ impl App {
 /// Secondes entre le départ de `it` et celui de l'objet suivant ; `after` : ce qui vient derrière lui.
 pub fn advance(it: &PlaylistItem, after: &[PlaylistItem]) -> f64 {
     use crate::voice_track as vt;
+    let cut;
+    let it = if it.chorus(false) {
+        cut = PlaylistItem { marks: it.chorus_marks(), refrain_only: false, ..it.clone() };
+        &cut
+    } else {
+        it
+    };
     // La chanson part la première, et la voix par-dessus.
     if vt::wait(it, after) > 0.0 {
         return 0.0;

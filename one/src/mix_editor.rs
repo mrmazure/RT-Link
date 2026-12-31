@@ -39,6 +39,8 @@ const RULER_H: f32 = 24.0;
 const BED_H: f32 = 70.0;
 /// En dessous, les pistes défilent au lieu de rétrécir.
 const TRACK_MIN: f32 = 60.0;
+/// Clips gardés en mémoire de chaque côté du clip choisi.
+const NEAR: usize = 4;
 /// Hauteur des pistes des clips : à l'ouverture, au minimum, au maximum.
 pub(crate) const TRACKS_H: f32 = 340.0;
 pub(crate) const TRACKS_MIN: f32 = 4.0 * TRACK_MIN;
@@ -283,6 +285,10 @@ impl MixRow {
         if self.speed != 1.0 {
             return self.in_file().write(item);
         }
+        // Découpé ici sur son refrain.
+        if self.item.refrain && !item.refrain {
+            item.to_refrain((self.item.marks.start, self.item.marks.end));
+        }
         if spot_like(item.kind) && spot_like(self.item.kind) {
             item.kind = self.item.kind;
         }
@@ -366,8 +372,8 @@ enum Sheet {
 }
 
 fn sheet_of(db: &Database, r: &MixRow) -> Option<Sheet> {
-    // Une chanson aléatoire n'est pas encore choisie.
-    if r.slot != Slot::Ready || r.item.undecided() {
+    // Une chanson aléatoire n'est pas encore choisie ; les bornes d'un refrain ne sont pas celles de la chanson.
+    if r.slot != Slot::Ready || r.item.undecided() || r.item.refrain {
         return None;
     }
     let path = r.item.path.trim();
@@ -446,7 +452,97 @@ struct Step {
     absorbed: Vec<u64>,
 }
 
+/// Suite de la playlist à ajouter au mix : la partie à parcourir, et le rang des clips.
+struct Beyond {
+    span: std::ops::Range<usize>,
+    rows: Vec<usize>,
+    /// L'objet à l'antenne, qui n'est plus dans la playlist.
+    air: Option<u64>,
+}
+
+/// Fin de chaque fond sonore, comme à l'antenne : le prochain clip qui n'est ni une voix ni une superposition,
+/// ou le fond sonore suivant. Il peut être arrêté avant (`cut`), jamais après.
+fn fit(rows: &[MixRow], beds: &mut [BedClip]) {
+    let n = rows.len();
+    let from: Vec<usize> = beds.iter().map(|b| b.from).collect();
+    for b in beds {
+        let next = from.iter().copied().filter(|f| *f > b.from).min();
+        let stop = (b.from..n).find(|k| rows[*k].item.ends_bed()).into_iter().chain(next).min();
+        let most = stop.unwrap_or(n);
+        b.cut &= b.to > b.from && (b.to < most || (b.to == n && stop.is_none()));
+        if !b.cut {
+            b.to = most;
+        }
+        b.endless = !b.cut && stop.is_none();
+    }
+}
+
 impl Step {
+    /// Relève les fonds sonores de cette partie de la playlist, et ce qui les arrête. Les clips avant `base` n'en viennent pas.
+    fn adopt(&mut self, items: &[PlaylistItem], span: std::ops::Range<usize>, base: usize) {
+        for (i, it) in items.iter().enumerate().take(span.end).skip(span.start) {
+            if self.removed.contains(&it.uid) || self.absorbed.contains(&it.uid) || self.beds.iter().any(|b| !b.fresh && !b.live && b.item.uid == it.uid) {
+                continue;
+            }
+            // Premier clip à partir de cet objet ; la voix se place avant l'objet de même rang.
+            let rank = self.rows.iter().skip(base).position(|r| !r.on_air && if r.uid == VOICE_UID { r.idx > i } else { r.idx >= i });
+            let Some(k) = rank.map(|k| k + base) else { break };
+            let mut closed = false;
+            let hidden = !timed(it) && it.kind != ItemKind::Bed && (it.ends_bed() || it.kind == ItemKind::Template);
+            if it.stop_bed || it.command == Some(Command::StopBed) || hidden {
+                for b in self.beds.iter_mut().filter(|b| !b.cut && b.endless && b.from < k) {
+                    b.to = k;
+                    b.cut = true;
+                    closed = true;
+                }
+                if closed && it.kind == ItemKind::Command && it.on_start.is_empty() {
+                    self.absorbed.push(it.uid);
+                } else if closed && self.rows[k].uid == it.uid {
+                    self.rows[k].item.stop_bed = false;
+                }
+            }
+            if it.kind == ItemKind::Bed {
+                let item = PlaylistItem { stop_bed: it.stop_bed && !closed, ..it.clone() };
+                self.beds.push(BedClip::new(item, k));
+            }
+        }
+        fit(&self.rows, &mut self.beds);
+    }
+
+    /// Ajoute des clips de la playlist au début ou à la fin, avec leurs fonds sonores.
+    fn join(&mut self, new: &[MixRow], items: &[PlaylistItem], span: std::ops::Range<usize>, live: Option<&PlaylistItem>, front: bool) {
+        // La playlist a pu avancer depuis l'ouverture : une voix à placer suit l'objet qui la précède.
+        let mut moved = 0;
+        for r in self.rows.iter_mut().filter(|r| !r.on_air) {
+            if !r.fresh {
+                let now = locate(items, r).unwrap_or(0);
+                moved = now as isize - r.idx as isize;
+                r.idx = now;
+            } else if r.idx > 0 {
+                r.idx = r.idx.saturating_add_signed(moved);
+            }
+        }
+        if !front {
+            let base = self.rows.len();
+            self.rows.extend_from_slice(new);
+            return self.adopt(items, span, base);
+        }
+        let n = new.len();
+        for b in &mut self.beds {
+            b.from += n;
+            b.to += n;
+        }
+        self.rows.splice(0..0, new.iter().cloned());
+        if let Some(it) = live.filter(|_| span.start == 0 && !self.beds.iter().any(|b| b.live)) {
+            let mut b = BedClip { live: true, ..BedClip::new(it.clone(), 0) };
+            if self.rows[0].on_air {
+                b.item.marks.intro = 0.0;
+            }
+            self.beds.push(b);
+        }
+        self.adopt(items, span, 0);
+    }
+
     /// Ce qui compte comme un changement : ni la longueur mesurée d'un fichier, ni sa forme d'onde.
     fn same(&self, o: &MixEditorState) -> bool {
         let near = |a: f64, b: f64| (a - b).abs() < 0.0005;
@@ -455,7 +551,7 @@ impl Step {
             && self.removed == o.removed
             && self.rows.iter().zip(&o.rows).all(|(a, b)| {
                 let v = |r: &MixRow| [r.start, r.intro, r.outro, r.end, r.fade, r.rise, r.late];
-                let n = |r: &MixRow| (r.fresh, r.item.kind, r.item.stop_bed, r.item.over_bed, r.item.volume);
+                let n = |r: &MixRow| (r.fresh, r.item.kind, r.item.refrain, r.item.stop_bed, r.item.over_bed, r.item.volume);
                 a.item.path == b.item.path && n(a) == n(b) && v(a).iter().zip(v(b)).all(|(x, y)| near(*x, y))
             })
             && self.beds.iter().zip(&o.beds).all(|(a, b)| {
@@ -619,11 +715,16 @@ pub struct MixEditorState {
     /// La lecture attend que ses pistes soient prêtes.
     cue: bool,
     /// Enregistrement demandé, et possible ou non en ce moment.
-    ask: Option<RecAsk>,
-    can_rec: bool,
+    pub(crate) ask: Option<RecAsk>,
+    pub(crate) can_rec: bool,
+    /// La playlist continue-t-elle avant et après les clips affichés ? Et la suite demandée : vrai pour ce qui précède.
+    wider: (bool, bool),
+    more: Option<bool>,
     /// Pour chaque clip : `None` sans fiche dans la base, sinon ses points diffèrent-ils de la fiche ?
     /// Vide dans l'enregistreur, qui change des points pour un seul passage.
     pub(crate) sheets: Vec<Option<bool>>,
+    /// Pour chaque clip : le refrain de sa chanson, s'il est placé. Vide dans l'enregistreur.
+    pub(crate) refrains: Vec<Option<(f64, f64)>>,
     /// Clip dont les points doivent remplacer ceux de la fiche, et compte rendu.
     to_sheet: Option<usize>,
     note: Option<String>,
@@ -687,7 +788,10 @@ impl MixEditorState {
             cue: false,
             ask: None,
             can_rec: false,
+            wider: (false, false),
+            more: None,
             sheets: vec![],
+            refrains: vec![],
             to_sheet: None,
             note: None,
             past: vec![],
@@ -711,7 +815,7 @@ impl MixEditorState {
     }
 
     /// Retient le contenu d'avant un changement, une fois la souris relâchée.
-    fn remember(&mut self) {
+    pub(crate) fn remember(&mut self) {
         if self.drag.is_some() || self.last.as_ref().is_some_and(|l| l.same(self)) {
             return;
         }
@@ -812,6 +916,32 @@ impl MixEditorState {
         self.focus = k;
     }
 
+    /// Réduit le clip `k` à son refrain.
+    fn cut_refrain(&mut self, k: usize, at: (f64, f64)) {
+        let old = &self.rows[k];
+        let mut item = old.item.clone();
+        item.to_refrain(at);
+        let mut r = MixRow::new(item, old.idx, false);
+        // Le reste du fichier est toujours là : ses bords se tirent.
+        (r.fresh, r.file) = (old.fresh, r.file.max(old.file * old.speed));
+        self.rows[k] = r;
+        if let Some(v) = self.voices.get_mut(k) {
+            v.retire(&mut self.old);
+        }
+        self.fit_beds();
+        self.focus = k;
+        self.reveal();
+    }
+
+    /// Ajoute, juste avant le clip `k`, le refrain de sa chanson.
+    fn add_refrain(&mut self, k: usize, at: (f64, f64)) {
+        let len = self.rows[k].file * self.rows[k].speed;
+        self.insert(crate::refrain::before(&self.rows[k].item, at), k);
+        let r = &mut self.rows[k];
+        r.file = r.file.max(len);
+        self.reveal();
+    }
+
     fn remove(&mut self, k: usize) {
         if !self.can_remove(k) {
             return;
@@ -902,47 +1032,67 @@ impl MixEditorState {
             self.beds.push(b);
         }
         let hi = self.rows.iter().filter(|r| !r.on_air).map(|r| if r.uid == VOICE_UID { r.idx } else { r.idx + 1 }).max().unwrap_or(0);
-        for (i, it) in items.iter().enumerate().take(hi).skip(lo) {
-            // Premier clip à partir de cet objet ; la voix se place avant l'objet de même rang.
-            let rank = self.rows.iter().position(|r| !r.on_air && if r.uid == VOICE_UID { r.idx > i } else { r.idx >= i });
-            let Some(k) = rank else { break };
-            let mut closed = false;
-            let hidden = !timed(it) && it.kind != ItemKind::Bed && (it.ends_bed() || it.kind == ItemKind::Template);
-            if it.stop_bed || it.command == Some(Command::StopBed) || hidden {
-                for b in self.beds.iter_mut().filter(|b| !b.cut && b.from < k) {
-                    b.to = k;
-                    b.cut = true;
-                    closed = true;
-                }
-                if closed && it.kind == ItemKind::Command && it.on_start.is_empty() {
-                    self.absorbed.push(it.uid);
-                } else if closed && self.rows[k].uid == it.uid {
-                    self.rows[k].item.stop_bed = false;
-                }
-            }
-            if it.kind == ItemKind::Bed {
-                let item = PlaylistItem { stop_bed: it.stop_bed && !closed, ..it.clone() };
-                self.beds.push(BedClip::new(item, k));
-            }
-        }
-        self.fit_beds();
+        self.each_step(false, |s| s.adopt(items, lo..hi, 0));
     }
 
-    /// Fin de chaque fond sonore, comme à l'antenne : le prochain clip qui n'est ni une voix ni une superposition,
-    /// ou le fond sonore suivant. Il peut être arrêté avant (`cut`), jamais après.
     fn fit_beds(&mut self) {
-        let n = self.rows.len();
-        let from: Vec<usize> = self.beds.iter().map(|b| b.from).collect();
-        for b in &mut self.beds {
-            let next = from.iter().copied().filter(|f| *f > b.from).min();
-            let stop = (b.from..n).find(|k| self.rows[*k].item.ends_bed()).into_iter().chain(next).min();
-            let most = stop.unwrap_or(n);
-            b.cut &= b.to > b.from && (b.to < most || (b.to == n && stop.is_none()));
-            if !b.cut {
-                b.to = most;
-            }
-            b.endless = !b.cut && stop.is_none();
+        fit(&self.rows, &mut self.beds);
+    }
+
+    /// Applique `f` au contenu du mix et, avec `past`, à ceux d'avant chaque changement.
+    fn each_step(&mut self, past: bool, f: impl Fn(&mut Step)) {
+        let mut now = Step { rows: std::mem::take(&mut self.rows), beds: std::mem::take(&mut self.beds), removed: std::mem::take(&mut self.removed), absorbed: std::mem::take(&mut self.absorbed) };
+        f(&mut now);
+        (self.rows, self.beds, self.removed, self.absorbed) = (now.rows, now.beds, now.removed, now.absorbed);
+        if past {
+            self.past.iter_mut().chain(&mut self.last).for_each(f);
         }
+    }
+
+    /// Ce qui se trouve dans la playlist juste avant le premier clip (`front`) ou juste après le dernier.
+    /// `air` : l'objet à l'antenne, si on travaille sur sa playlist.
+    fn beyond(&self, items: &[PlaylistItem], air: Option<&PlaylistItem>, front: bool) -> Option<Beyond> {
+        let mut known = self.rows.iter().filter(|r| !r.fresh);
+        let end = if front { known.next() } else { known.next_back() }?;
+        let here = if end.on_air { None } else { locate(items, end) };
+        let free = |i: &usize| timed(&items[*i]) && !self.removed.contains(&items[*i].uid) && !self.rows.iter().any(|r| !r.fresh && r.uid == items[*i].uid);
+        if front {
+            let here = here?;
+            let Some(prev) = (0..here).rev().find(free) else {
+                // En tête de playlist : ce qui passe à l'antenne.
+                let air = air.filter(|a| !matches!(a.kind, ItemKind::Stream | ItemKind::Bed) && !self.rows.iter().any(|r| r.uid == a.uid))?;
+                return Some(Beyond { span: 0..here, rows: vec![], air: Some(air.uid) });
+            };
+            let from = whole_bed(items, prev, 1).0;
+            let lo = items[..from].iter().rposition(timed).map_or(0, |i| i + 1);
+            return Some(Beyond { span: lo..here, rows: (from..here).filter(free).collect(), air: None });
+        }
+        // Le dernier clip passe à l'antenne : la suite est en tête de playlist.
+        let from = here.map(|i| i + 1).or(air.filter(|a| a.uid == end.uid).map(|_| 0))?;
+        let next = (from..items.len()).find(free)?;
+        let (a, n) = whole_bed(items, next, 1);
+        let last = (a..items.len()).filter(|i| timed(&items[*i])).nth(n.max(1) - 1).unwrap_or(next).max(next);
+        Some(Beyond { span: from..last + 1, rows: (next..=last).filter(free).collect(), air: None })
+    }
+
+    /// Ajoute aux pistes la suite, ou ce qui précède. Ce n'est pas un changement du mix : « Défaire » ne la retire pas.
+    fn extend(&mut self, items: &[PlaylistItem], air: Option<&PlaylistItem>, live: Option<&PlaylistItem>, front: bool) -> usize {
+        let Some(more) = self.beyond(items, air, front) else { return 0 };
+        let mut rows: Vec<MixRow> = more.rows.iter().map(|i| MixRow::new(crate::voice_track::resolved(&items[*i], &items[*i + 1..]), *i, false)).collect();
+        if let Some(a) = air.filter(|a| more.air == Some(a.uid)) {
+            rows.push(MixRow::new(a.clone(), 0, true));
+        }
+        let n = rows.len();
+        self.stop_preview();
+        self.each_step(true, |s| s.join(&rows, items, more.span.clone(), live, front));
+        if front {
+            // Le temps se compte depuis le premier clip.
+            let d = self.origins()[n];
+            self.playhead += d;
+            self.view = (self.view.0 + d, self.view.1 + d);
+            self.focus += n;
+        }
+        n
     }
 
     /// Début de fond sonore, joué seul, qui retarde la piste `k` : le rang du fond, et cette durée.
@@ -1035,14 +1185,20 @@ impl MixEditorState {
             self.rows[k].end
         } else if self.lead(k + 1) > 0.0 {
             self.rows[k].next()
-        } else if self.rows.get(k + 1).is_some_and(|v| v.item.fit && matches!(v.item.kind, ItemKind::VoiceTrack | ItemKind::VoiceOutro)) {
-            // Sous une voix calée, la musique va jusqu'à son Next, ou jusqu'au départ de la suivante.
+        } else if self.rows.get(k + 1).is_some_and(|v| (v.item.fit || self.rows[k].item.refrain) && matches!(v.item.kind, ItemKind::VoiceTrack | ItemKind::VoiceOutro)) {
+            // Sous une voix calée, et toujours pour un refrain, la musique va jusqu'à son Next, ou jusqu'au départ de la suivante.
             if self.late(k + 1) > 0.0 {
                 return self.join_at(k + 1) - self.late(k + 1);
             }
-            let v = &self.rows[k + 1];
+            let mut v = k + 1;
+            let mut at = self.join_at(v);
+            // Une autre voix à la suite n'éteint pas un refrain.
+            while self.rows[k].item.refrain && v + 1 < self.rows.len() && self.on_outro(v + 1) {
+                at += self.join_at(v + 1) - self.rows[v].start;
+                v += 1;
+            }
             // Un autre fond sonore peut commencer avant la piste suivante.
-            let next = if k + 2 < self.rows.len() { self.join_at(k + 1) + v.next() - v.start } else { f64::INFINITY };
+            let next = if v + 1 < self.rows.len() { at + self.rows[v].next() - self.rows[v].start } else { f64::INFINITY };
             self.rows[k].end.min(next)
         } else if k + 1 < self.rows.len() {
             self.join_at(k + 1) - self.late(k + 1)
@@ -1225,6 +1381,19 @@ impl MixEditorState {
         let Some((t, end)) = self.joint_span() else { return };
         self.play(audio, t - 5.0);
         self.stop_at = Some(end);
+    }
+
+    /// Passe à l'arrivée du clip `k` ; `listen` : l'écouter tout de suite.
+    fn go_to(&mut self, k: usize, listen: bool, audio: &Audio) {
+        self.focus = k;
+        self.to_focus = true;
+        self.show_transition();
+        self.playhead = self.origins()[k] + self.rows[k].start - 5.0;
+        if listen {
+            self.play_joint(audio);
+        } else if self.playing {
+            self.stop_preview();
+        }
     }
 
     /// Remet les points de l'enchaînement choisi comme à l'ouverture.
@@ -1599,6 +1768,18 @@ impl MixEditorState {
         self.to_focus = true;
     }
 
+    /// Comme `settle`, pour un mix ouvert par l'enregistreur : « Défaire » saura revenir au mix sans cette voix.
+    pub(crate) fn settle_first(&mut self, k: usize) {
+        if self.last.is_none() && self.rows.len() > 1 {
+            let (rows, beds) = (self.rows.clone(), self.beds.clone());
+            self.abandon(k, None);
+            self.remember();
+            (self.rows, self.beds) = (rows, beds);
+        }
+        self.settle(k);
+        self.remember();
+    }
+
     /// Retire la voix qu'on renonce à enregistrer, et rend son Outro à la piste précédente si on ne
     /// l'a pas retouché : `outro` donne sa valeur pendant l'enregistrement, puis celle d'avant.
     pub(crate) fn abandon(&mut self, k: usize, outro: Option<(f64, f64)>) {
@@ -1638,6 +1819,10 @@ impl MixEditorState {
 
     /// Lignes de menu pour enregistrer une voix autour de la piste `k`, ou dedans à la position `t`.
     fn rec_menu(&mut self, ui: &mut Ui, k: usize, t: Option<f64>) {
+        // La voix qui reste à enregistrer n'est pas un repère : REC la remplit.
+        if self.rows[k].slot != Slot::Ready {
+            return small_label(ui, t!("REC : la voix commence ici"));
+        }
         let mic = (widgets::glyph(Icon::Mic), REC_HOVER());
         let mut ask = None;
         if let Some(t) = t {
@@ -1659,8 +1844,13 @@ impl MixEditorState {
 
     /// Ouvre d'avance les fichiers du mix, et libère ceux qui n'y sont plus.
     fn preopen(&mut self) {
-        let rows = self.rows.iter().filter(|r| r.slot == Slot::Ready).map(|r| &r.item.path);
-        let paths: Vec<&String> = rows.chain(self.beds.iter().map(|b| &b.item.path)).filter(|p| !p.is_empty()).collect();
+        // Un titre décodé pèse lourd : seuls ceux autour du clip choisi et de la lecture restent en mémoire.
+        let o = self.origins();
+        let at = (0..self.rows.len()).rev().find(|k| o[*k] + self.rows[*k].start <= self.playhead).unwrap_or(0);
+        let near = |k: usize| k.abs_diff(self.focus) <= NEAR || k.abs_diff(at) <= 2;
+        let rows = self.rows.iter().enumerate().filter(|(k, r)| r.slot == Slot::Ready && near(*k)).map(|(_, r)| &r.item.path);
+        let beds = self.beds.iter().filter(|b| (b.from..=b.to).any(near)).map(|b| &b.item.path);
+        let paths: Vec<&String> = rows.chain(beds).filter(|p| !p.is_empty()).collect();
         self.ram.retain(|p, _| paths.contains(&p));
         for p in paths {
             if !self.ram.contains_key(p) {
@@ -1810,6 +2000,10 @@ impl App {
         if self.w.mix_lib.points != self.db.bed_presets {
             self.w.mix_lib.points = self.db.bed_presets.clone();
         }
+        st.refrains = st.rows.iter().map(|r| crate::refrain::of(&self.db, &r.item)).collect();
+        let items: &[PlaylistItem] = if st.to_editor { &self.w.ple.edit.items } else { &self.db.queue };
+        let on_air = self.engine.current().map(|d| &d.item).filter(|_| !st.to_editor);
+        st.wider = (st.beyond(items, on_air, true).is_some(), st.beyond(items, on_air, false).is_some());
         self.w.mix_lib.measure(&mut self.analyzer);
         let waves = st.waves(&mut self.analyzer);
         let audio = &self.monitor;
@@ -1857,7 +2051,7 @@ impl App {
                 match &st.note {
                     Some(n) => small_label(ui, n),
                     None if st.view_only => small_label(ui, t!("Écoute seule : votre compte ne peut pas modifier cette playlist.")),
-                    None => small_label(ui, t!("Valable pour ce passage uniquement. Clic droit sur un clip pour corriger aussi la fiche de la chanson.")),
+                    None => small_hint(ui, t!("Valable pour ce passage uniquement. Clic droit sur un clip pour corriger aussi la fiche de la chanson.")),
                 };
                 right(ui, |ui| {
                     if !st.view_only && action(ui, Look::Primary, G_CHECK, t!("Appliquer"), true) {
@@ -1875,6 +2069,16 @@ impl App {
         });
 
         st.remember();
+        if let Some(front) = st.more.take() {
+            let items: &[PlaylistItem] = if st.to_editor { &self.w.ple.edit.items } else { &self.db.queue };
+            let on_air = self.engine.current().map(|d| &d.item).filter(|_| !st.to_editor);
+            let live = self.engine.music_bed().filter(|_| !st.to_editor);
+            let (k, listen) = (st.joint().unwrap_or(0), st.stop_at.is_some());
+            let n = st.extend(items, on_air, live, front);
+            if n > 0 {
+                st.go_to(if front { k + n - 1 } else { k + 1 }, listen, &self.monitor);
+            }
+        }
         if let Some(k) = st.to_sheet.take() {
             st.note = Some(tf!("{}  ·  « Appliquer » pour ce passage aussi.", self.mix_to_sheet(&st, k)));
         }
@@ -1979,8 +2183,8 @@ impl App {
                 let later = st.rows[k + 1..].iter().filter(|n| !n.fresh).find_map(|n| locate(&items, n));
                 // La voix garde sa place parmi les repères et commandes qui la séparent du clip d'avant.
                 let skip = match k.checked_sub(1).map(|p| &st.rows[p]) {
-                    Some(p) if r.uid == VOICE_UID && p.on_air => r.idx,
-                    Some(p) if r.uid == VOICE_UID && !p.fresh => r.idx.saturating_sub(p.idx + 1),
+                    Some(p) if p.on_air => r.idx,
+                    Some(p) if !p.fresh => r.idx.saturating_sub(p.idx + 1),
                     _ => 0,
                 };
                 let at = pos.map(|p| p + skip).or(later).unwrap_or(st.at).min(later.unwrap_or(items.len())).min(items.len());
@@ -2000,7 +2204,9 @@ impl App {
                 // Next déjà franchi pendant l'édition : l'appliquer couperait l'antenne sur-le-champ.
                 let end = r.in_file().end;
                 let moved = (end - r.item.marks.end.max(1.0)).abs() > 0.005;
-                if d.pos() >= d.item.marks.end || (moved && end <= d.pos() + 0.2) {
+                // Une chanson partie entre-temps ne se découpe plus.
+                let cut = r.item.refrain && !d.item.refrain;
+                if cut || d.pos() >= d.item.marks.end || (moved && end <= d.pos() + 0.2) {
                     missed += 1;
                 } else {
                     let was = d.item.clone();
@@ -2124,7 +2330,7 @@ pub(crate) fn toolbar(ui: &mut Ui, st: &mut MixEditorState, lib: &mut MixLib) {
         segmented(ui, &[(false, t!("Vue fixe")), (true, t!("Suivre l'audio"))], &mut st.follow, 220.0, 2);
         // En fenêtre étroite, la place va aux boutons de droite.
         if ui.available_width() > 720.0 && !st.view_only {
-            small_label(ui, t!("Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points"));
+            small_hint(ui, t!("Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points et voix"));
         }
         right(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -2176,11 +2382,19 @@ fn joint_bar(ui: &mut Ui, st: &mut MixEditorState, audio: &Audio, w: f32) {
 
     // ---- qui, et ce qui va se passer
     let mut top = row(ui, line(6.0));
-    if btn(&mut top, Look::Neutral, G_LEFT, vec2(28.0, 28.0), k > 1).on_hover_text(t!("Enchaînement précédent")).clicked() {
-        go = Some(k - 1);
+    if btn(&mut top, Look::Neutral, G_LEFT, vec2(28.0, 28.0), k > 1 || st.wider.0).on_hover_text(t!("Enchaînement précédent")).clicked() {
+        if k > 1 {
+            go = Some(k - 1);
+        } else {
+            st.more = Some(true);
+        }
     }
-    if btn(&mut top, Look::Neutral, G_RIGHT, vec2(28.0, 28.0), k + 1 < st.rows.len()).on_hover_text(t!("Enchaînement suivant")).clicked() {
-        go = Some(k + 1);
+    if btn(&mut top, Look::Neutral, G_RIGHT, vec2(28.0, 28.0), k + 1 < st.rows.len() || st.wider.1).on_hover_text(t!("Enchaînement suivant")).clicked() {
+        if k + 1 < st.rows.len() {
+            go = Some(k + 1);
+        } else {
+            st.more = Some(false);
+        }
     }
     let (fade, silent) = st.tail(k - 1);
     let over = silent - (st.join_at(k) - st.lead(k));
@@ -2312,15 +2526,7 @@ fn joint_bar(ui: &mut Ui, st: &mut MixEditorState, audio: &Audio, w: f32) {
         st.replay(audio);
     }
     if let Some(k) = go {
-        st.focus = k;
-        st.to_focus = true;
-        st.show_transition();
-        st.playhead = st.origins()[k] + st.rows[k].start - 5.0;
-        if st.stop_at.is_some() {
-            st.play_joint(audio);
-        } else if st.playing {
-            st.stop_preview();
-        }
+        st.go_to(k, st.stop_at.is_some(), audio);
     }
 }
 
@@ -2412,7 +2618,8 @@ fn timeline(ui: &mut Ui, st: &mut MixEditorState, lib: &mut MixLib, waves: &[Wav
     let hidden = (track_h * n as f32 - lane.height()).max(0.0);
     if std::mem::take(&mut st.to_focus) {
         let top = st.focus as f32 * track_h;
-        st.scroll = st.scroll.min(top).max(top + track_h - lane.height());
+        // La piste d'avant aussi : c'est avec elle qu'il s'enchaîne.
+        st.scroll = st.scroll.min((top - track_h).max(0.0)).max(top + track_h - lane.height());
     }
     if hidden > 1.0 {
         let bar = lane.with_min_x(lane.right() - 10.0);
@@ -2523,7 +2730,7 @@ fn timeline(ui: &mut Ui, st: &mut MixEditorState, lib: &mut MixLib, waves: &[Wav
         p.rect_filled(strip, 6.0, on_field(color, if focused { 0.55 } else { 0.32 }));
         let seen = strip.intersect(lane);
         let sp = p.with_clip_rect(seen.intersect(p.clip_rect()));
-        widgets::draw_glyph(&sp, Rect::from_min_size(seen.min, vec2(24.0, STRIP_H)), (kind_icon(r.item.kind).0, TEXT()), 13.0);
+        widgets::draw_glyph(&sp, Rect::from_min_size(seen.min, vec2(24.0, STRIP_H)), (widgets::item_icon(&r.item).0, TEXT()), 13.0);
         let time_w = if seen.width() > 150.0 { 58.0 } else { 0.0 };
         let mut name = clip_name(&r.item.title);
         if r.on_air {
@@ -2985,6 +3192,20 @@ fn timeline(ui: &mut Ui, st: &mut MixEditorState, lib: &mut MixLib, waves: &[Wav
                     }
                 }
                 ui.separator();
+                if let Some(at) = st.refrains.get(k).copied().filter(|_| crate::refrain::may_have(&st.rows[k].item)) {
+                    let ic = tinted(Icon::Refrain);
+                    if menu_row(ui, ic, t!("Découper le refrain"), ready && at.is_some()) {
+                        st.cut_refrain(k, at.unwrap());
+                        st.replay(audio);
+                        ui.close_menu();
+                    }
+                    if menu_row(ui, ic, t!("Ajouter le refrain avant"), k >= st.first() && at.is_some()) {
+                        st.add_refrain(k, at.unwrap());
+                        st.replay(audio);
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                }
                 if let Some(Some(differs)) = st.sheets.get(k).copied() {
                     if menu_row(ui, tinted(Icon::Save), t!("Remplacer les points de la fiche"), differs) {
                         st.to_sheet = Some(k);
@@ -3022,7 +3243,7 @@ fn timeline(ui: &mut Ui, st: &mut MixEditorState, lib: &mut MixLib, waves: &[Wav
                     ui.close_menu();
                 }
             }
-            // L'enregistreur a déjà sa voix.
+            // Pendant une prise, rien à ajouter.
             Some(Aim::Lane(k)) if k < st.rows.len() && st.can_rec => st.rec_menu(ui, k, None),
             _ => small_label(ui, t!("Rien à cet endroit")),
         }
@@ -3091,5 +3312,168 @@ fn ruler(ui: &Ui, r: Rect, bottom: f32, (z0, z1): (f64, f64)) {
         p.line_segment([pos2(x, r.top()), pos2(x, r.top() + 6.0)], Stroke::new(1.0_f32, FAINT()));
         p.text(pos2(x + 4.0, r.center().y), Align2::LEFT_CENTER, fmt_ms(t), mono(10.0), MUTED());
         t += step;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chanson() -> Song {
+        let marks = Marks { start: 1.0, intro: 10.0, refrain_in: 40.0, refrain_out: 60.0, outro: 80.0, end: 100.0, fade_in: 0.0 };
+        Song { id: 7, title: "A".into(), path: "a.mp3".into(), marks, fade_out: 2.0, ..Default::default() }
+    }
+
+    #[test]
+    fn decouper_le_refrain() {
+        let s = chanson();
+        let mut db = Database::default();
+        db.songs = vec![s.clone()];
+        let song = PlaylistItem { on_end: vec![Command::StopBed], rule: Some(Default::default()), note: "Pop".into(), ..PlaylistItem::from_song(&s, 2) };
+        let rows = vec![MixRow::new(PlaylistItem::from_song(&s, 1), 0, true), MixRow { file: 110.0, ..MixRow::new(song.clone(), 1, false) }];
+        let mut m = MixEditorState::new(rows, 1, &Settings::default());
+        m.remember();
+        let at = crate::refrain::of(&db, &m.rows[1].item).unwrap();
+        m.cut_refrain(1, at);
+        m.remember();
+        let r = &m.rows[1];
+        assert_eq!((r.uid, r.idx, r.fresh, r.start, r.end, r.file, m.past.len()), (2, 1, false, 40.0, 60.0, 110.0, 1));
+        // Ses points ne vont pas dans la fiche.
+        assert_eq!(sheet_differs(&db, r), None);
+        // Étiré, puis appliqué à la ligne de la playlist, qui garde ses actions.
+        m.set_point(1, Part::End, 63.0);
+        let mut it = song.clone();
+        m.rows[1].write(&mut it);
+        assert_eq!((it.uid, it.kind, it.song_id, it.refrain, it.rule.is_none(), it.note.as_str()), (2, ItemKind::File, None, true, true, ""));
+        assert_eq!((it.marks, it.on_end), (Marks { start: 40.0, end: 63.0, ..Default::default() }, song.on_end.clone()));
+        // Une chanson accélérée retrouve sa vitesse : les bornes sont celles du fichier.
+        m.rows[1] = MixRow::new(PlaylistItem { speed: 1.1, ..song.clone() }, 1, false);
+        m.cut_refrain(1, at);
+        assert_eq!((m.rows[1].speed, m.rows[1].start, m.rows[1].end), (1.0, 40.0, 60.0));
+        // Avant la chanson, mais jamais avant ce qui est à l'antenne.
+        m.rows[1] = MixRow::new(song.clone(), 1, false);
+        m.add_refrain(1, at);
+        assert_eq!(m.rows[1].file, 100.0);
+        assert_eq!(m.rows.iter().map(|r| (r.fresh, r.item.refrain, r.start)).collect::<Vec<_>>(), [(false, false, 1.0), (true, true, 40.0), (false, false, 1.0)]);
+    }
+
+    fn mix(kinds: &[ItemKind], fade: f64) -> MixEditorState {
+        let rows = kinds
+            .iter()
+            .enumerate()
+            .map(|(i, kind)| {
+                let marks = Marks { end: 100.0, outro: 90.0, ..Default::default() };
+                let mut r = MixRow::new(PlaylistItem { uid: i as u64 + 1, kind: *kind, marks, fade_out: fade, ..Default::default() }, i, false);
+                r.file = 110.0;
+                r
+            })
+            .collect();
+        MixEditorState::new(rows, 1, &Settings::default())
+    }
+
+    /// Un refrain sur lequel on parle continue jusqu'à son Next, ou jusqu'au départ de la chanson suivante.
+    #[test]
+    fn sous_une_voix_un_refrain_va_jusqu_a_next() {
+        let mut m = mix(&[ItemKind::File, ItemKind::VoiceTrack, ItemKind::Song], 4.0);
+        assert_eq!(m.tail(0), (4.0, 94.0));
+        m.rows[0].item.refrain = true;
+        (m.rows[1].outro, m.rows[1].end) = (0.0, 30.0);
+        assert_eq!(m.tail(0), (4.0, 104.0));
+        m.rows[1].end = 6.0;
+        assert_eq!(m.tail(0), (4.0, 100.0));
+        // Deux voix de suite : la seconde ne l'éteint pas.
+        let mut m = mix(&[ItemKind::File, ItemKind::VoiceTrack, ItemKind::VoiceTrack, ItemKind::Song], 4.0);
+        m.rows[0].item.refrain = true;
+        for k in [1, 2] {
+            (m.rows[k].outro, m.rows[k].end) = (0.0, 3.0);
+        }
+        assert_eq!(m.tail(0), (4.0, 100.0));
+    }
+
+    /// Une deuxième voix demandée depuis l'enregistreur : la première reste, et « Défaire » la retire.
+    #[test]
+    fn deux_voix_de_suite_depuis_l_enregistreur() {
+        let mut m = mix(&[ItemKind::Song, ItemKind::Song, ItemKind::Song], 2.0);
+        let voix = || PlaylistItem { uid: VOICE_UID, kind: ItemKind::VoiceTrack, marks: Marks { end: 10.0, ..Default::default() }, ..Default::default() };
+        m.insert(voix(), 1);
+        m.settle_first(1);
+        assert!(m.rows.len() == 4 && m.rows[1].fresh && m.rows[1].uid == 0 && m.past.len() == 1);
+        m.insert_at(voix(), 3, true);
+        assert_eq!(m.rows.iter().filter(|r| r.uid == VOICE_UID).count(), 1);
+        m.abandon(3, None);
+        let audio = Audio::monitor(true, "");
+        m.undo(&audio);
+        assert!(m.rows.len() == 3 && m.rows.iter().all(|r| r.item.kind == ItemKind::Song));
+    }
+
+    /// Agenda : chanson, fond sonore (intro de 2 s), voix, virgule, voix, chanson.
+    fn agenda() -> (Vec<PlaylistItem>, MixEditorState) {
+        let it = |uid, kind, end: f64| PlaylistItem { uid, kind, path: format!("{uid}.mp3"), marks: Marks { end, ..Default::default() }, ..Default::default() };
+        let mut bed = it(2, ItemKind::Bed, 60.0);
+        bed.marks.intro = 2.0;
+        let l = vec![it(1, ItemKind::Song, 100.0), bed, it(3, ItemKind::VoiceTrack, 10.0), it(4, ItemKind::Overlay, 3.0), it(5, ItemKind::VoiceTrack, 8.0), it(6, ItemKind::Song, 90.0), it(7, ItemKind::Song, 90.0)];
+        let (at, n) = whole_bed(&l, 4, 1);
+        assert_eq!((at, n), (1, 4), "tout l'agenda est montré");
+        let mut rows = vec![MixRow::new(l[0].clone(), 0, false)];
+        rows.extend(l.iter().enumerate().skip(at).filter(|(_, i)| timed(i)).take(n).map(|(i, x)| MixRow::new(x.clone(), i, false)));
+        let mut m = MixEditorState::new(rows, 1, &Settings::default());
+        m.adopt_beds(&l, None);
+        (l, m)
+    }
+    fn starts(m: &MixEditorState) -> Vec<f64> {
+        m.origins().iter().zip(&m.rows).map(|(o, r)| ((o + r.start) * 100.0).round() / 100.0).collect()
+    }
+
+    /// Les flèches vont jusqu'aux deux bouts de la playlist, sans toucher à ce qui est déjà réglé.
+    #[test]
+    fn suivre_toute_la_playlist() {
+        let it = |uid, kind| PlaylistItem { uid, kind, path: format!("{uid}.mp3"), marks: Marks { end: 100.0, ..Default::default() }, ..Default::default() };
+        let song = |uid| it(uid, ItemKind::Song);
+        let stop = PlaylistItem { command: Some(Command::StopBed), ..it(8, ItemKind::Command) };
+        // Chansons 1 à 3, puis 4, un agenda (fond 5, voix 6 et 7, arrêt 8, voix 9), et les chansons 10 et 11.
+        let l = vec![song(1), song(2), song(3), it(20, ItemKind::Comment), song(4), it(5, ItemKind::Bed), it(6, ItemKind::VoiceTrack), it(7, ItemKind::VoiceTrack), stop, it(9, ItemKind::VoiceTrack), song(10), song(11)];
+        let rows = vec![MixRow::new(l[2].clone(), 2, false), MixRow::new(l[4].clone(), 4, false)];
+        let mut m = MixEditorState::new(rows, 1, &Settings::default());
+        m.adopt_beds(&l, None);
+        m.remember();
+        let uids = |m: &MixEditorState| m.rows.iter().map(|r| r.uid).collect::<Vec<_>>();
+        // Un réglage, puis la suite : l'agenda vient en entier, son fond s'arrête à l'ordre d'arrêt.
+        m.rows[1].end = 90.0;
+        m.remember();
+        assert_eq!(m.extend(&l, None, None, false), 4);
+        assert_eq!((uids(&m), m.rows[1].end), (vec![3, 4, 6, 7, 9, 10], 90.0));
+        assert_eq!((m.beds.len(), m.beds[0].from, m.beds[0].to, m.beds[0].cut, m.absorbed.clone()), (1, 2, 4, true, vec![8]));
+        assert_eq!((m.extend(&l, None, None, false), m.extend(&l, None, None, false)), (1, 0));
+        // Vers le début : rien ne bouge à l'écran, les fonds restent sous leurs voix.
+        let (span, bed) = (m.view.1 - m.view.0, m.bed_span(&m.beds[0], &m.origins()));
+        assert_eq!((m.extend(&l, None, None, true), m.focus), (1, 2));
+        assert_eq!((m.view, m.beds[0].from), ((100.0, 100.0 + span), 3));
+        assert!((m.bed_span(&m.beds[0], &m.origins()).0 - bed.0 - 100.0).abs() < 0.001);
+        // À l'antenne, le titre en cours passe avant le premier de la liste.
+        assert_eq!((m.extend(&l, None, None, true), m.beyond(&l, None, true).is_none()), (1, true));
+        let air = song(99);
+        assert_eq!((m.extend(&l, Some(&air), None, true), m.rows[0].on_air, m.rows.len()), (1, true, 10));
+        // Avancer n'est pas un changement : un seul « Défaire », qui garde toutes les pistes.
+        m.remember();
+        assert_eq!(m.past.len(), 1);
+        let audio = Audio::monitor(true, "");
+        m.undo(&audio);
+        assert_eq!((uids(&m), m.rows[4].end, m.beds.len()), (vec![99, 1, 2, 3, 4, 6, 7, 9, 10, 11], 100.0, 1));
+        // Un clip retiré ne revient pas.
+        m.remove(9);
+        assert!(m.beyond(&l, None, false).is_none());
+    }
+
+    /// La playlist avance pendant qu'on règle : la suite reste la bonne.
+    #[test]
+    fn suivre_une_playlist_qui_avance() {
+        let song = |uid| PlaylistItem { uid, kind: ItemKind::Song, path: format!("{uid}.mp3"), marks: Marks { end: 100.0, ..Default::default() }, ..Default::default() };
+        let l: Vec<_> = (1..=5).map(song).collect();
+        let mut m = MixEditorState::new(vec![MixRow::new(l[0].clone(), 0, false), MixRow::new(l[1].clone(), 1, false)], 1, &Settings::default());
+        assert_eq!(m.extend(&l[1..], Some(&l[0]), None, false), 1);
+        assert_eq!((m.rows[2].uid, m.rows[2].idx), (3, 1));
+        // Le dernier clip affiché passe à l'antenne.
+        assert_eq!((m.extend(&l[3..], Some(&l[2]), None, false), m.rows[3].uid), (1, 4));
+        assert!(m.beyond(&l[4..], Some(&song(77)), false).is_none(), "plus aucun repère");
     }
 }

@@ -348,6 +348,9 @@
  "Copier{sfx}": "Copy{sfx}",
  "Corbeille": "Bin",
  "Corbeille : playlists dont la date est passée": "Bin: playlists whose date has passed",
+ "Masquer les explications des fonctions": "Hide feature explanations",
+ "Une fois le logiciel connu. Les fonctions, les alertes et les bulles au survol restent.": "For when you know the software. Features, warnings and hover tips remain.",
+ "{G_PLUS}  Insérer  ·  encore {more} objet(s) ensuite": "{G_PLUS}  Insert  ·  {more} more item(s) after",
  "Couleurs de l'interface": "Interface colours",
  "Coupe le micro et lance aussitôt l'objet suivant": "Closes the mic and starts the next item at once",
  "Couper la diffusion en cours": "Cut the current item",
@@ -1223,7 +1226,7 @@
  "Time stretch {}": "Time stretch {}",
  "Time stretch → {}": "Time stretch → {}",
  "Tirage au sort dans RT One...": "Drawing in RT One...",
- "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points": "Drag a clip: its start  ·  Right edge: fade  ·  Right-click: points",
+ "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points et voix": "Drag a clip: its start  ·  Right edge: fade  ·  Right-click: points and voice",
  "Tiré au sort à chaque passage, dans le groupe choisi": "Drawn at each play, from the chosen group",
  "Titre": "Title",
  "Titre affiché": "Title shown",
@@ -1872,5 +1875,11 @@
  "La liaison avec {at} est chiffrée, avec un certificat que RT One a fabriqué lui-même. Acceptez-le si vous réglez cette liaison pour la première fois, si RT Link vient d'être mis à jour, ou si RT One vient d'être réinstallé. Sinon, quelqu'un se fait peut-être passer pour lui.\nEmpreinte : {print}": "The connection to {at} is encrypted with a certificate that RT One made itself. Accept it if you are setting up this connection for the first time, if RT Link has just been updated, or if RT One has just been reinstalled. Otherwise, someone may be impersonating it.\nFingerprint: {print}",
  "Statistiques d'utilisation": "Usage statistics",
  "Compter cet ordinateur parmi les utilisateurs": "Count this computer among the users",
- "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "This is only to know how many people use the program, nothing more. Once a day, it sends its name, its version, the system (Windows, Mac or Linux) and whether this is the first time this month. No personal name, no identifier, nothing about your radio station."
+ "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "This is only to know how many people use the program, nothing more. Once a day, it sends its name, its version, the system (Windows, Mac or Linux) and whether this is the first time this month. No personal name, no identifier, nothing about your radio station.",
+ "REFRAIN : {name}": "HOOK: {name}",
+ "Ajouter le refrain avant": "Add its hook before",
+ "Découper le refrain": "Cut to the hook",
+ "Ajouté avant la chanson : {}": "Added before the song: {}",
+ "macOS refuse le micro à ce programme : autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis relancez-le": "macOS is blocking the microphone for this program: allow it in System Settings > Privacy & Security > Microphone, then restart it",
+ "On peut aussi les glisser ici depuis un dossier ouvert": "You can also drag them here from an open folder"
 }

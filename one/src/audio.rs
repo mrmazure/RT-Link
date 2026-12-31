@@ -470,6 +470,10 @@ pub struct Recorder {
     pub error: Option<String>,
     spec: Option<hound::WavSpec>,
     pub armed_device: String,
+    /// Dernière ouverture essayée.
+    tried: Option<Instant>,
+    /// C'est la carte qui manque : elle sera réessayée. Les autres erreurs restent affichées.
+    absent: bool,
     /// Dernier son reçu de la carte, en millisecondes depuis `clock`, et erreur qu'elle a signalée.
     heard: Arc<AtomicU64>,
     lost: Arc<Mutex<Option<String>>>,
@@ -499,6 +503,8 @@ impl Default for Recorder {
             error: None,
             spec: None,
             armed_device: String::new(),
+            tried: None,
+            absent: false,
             heard: Arc::new(AtomicU64::new(0)),
             lost: Arc::new(Mutex::new(None)),
             clock: Instant::now(),
@@ -532,17 +538,36 @@ impl Recorder {
         }
     }
 
+    /// Faut-il ouvrir la carte ? Une carte en erreur est réessayée toutes les cinq secondes : elle peut être rebranchée.
+    pub fn due(&self) -> bool {
+        !self.is_armed() && (self.error.is_none() || (self.absent && self.tried.is_none_or(|t| t.elapsed() > Duration::from_secs(5))))
+    }
+
+    /// Une même erreur n'est notée au journal qu'une fois.
+    fn fail(&mut self, level: &str, msg: String) {
+        if self.error.as_ref() != Some(&msg) {
+            crate::logger::log(level, &msg);
+        }
+        self.error = Some(msg);
+        self.absent = true;
+    }
+
     /// Ouvre la carte d'acquisition (vumètre actif) sans enregistrer.
     pub fn arm(&mut self, device: &str) {
         if self.stream.is_some() && self.armed_device == device {
             return;
         }
         self.stream = None;
+        // Retenue même si l'ouverture échoue : sinon elle serait réessayée à chaque image.
+        (self.armed_device, self.tried, self.absent) = (device.to_string(), Some(Instant::now()), false);
         // Neufs à chaque ouverture : l'ancienne carte peut encore se plaindre.
         self.heard = Arc::new(AtomicU64::new(self.clock.elapsed().as_millis() as u64));
         self.lost = Arc::new(Mutex::new(None));
         if device == NONE_DEVICE {
-            self.armed_device = device.to_string();
+            return;
+        }
+        if let Some(e) = crate::mic_right::refused() {
+            self.fail("ERROR", e.into());
             return;
         }
         let host = cpal::default_host();
@@ -568,8 +593,7 @@ impl Recorder {
             }
             if dev.is_none() {
                 let msg = tf!("Carte d'acquisition « {device} » introuvable");
-                crate::logger::log("WARN", &msg);
-                self.error = Some(msg);
+                self.fail("WARN", msg);
                 return;
             }
         }
@@ -577,8 +601,7 @@ impl Recorder {
             Some(d) => d,
             None => {
                 let msg = t!("Aucune carte d'acquisition (micro) trouvée").to_string();
-                crate::logger::log("ERROR", &msg);
-                self.error = Some(msg);
+                self.fail("ERROR", msg);
                 return;
             }
         };
@@ -603,8 +626,7 @@ impl Recorder {
                     Some(c) => c,
                     None => {
                         let msg = tf!("Carte acquisition « {actual_name} » : aucune configuration audio compatible");
-                        crate::logger::log("ERROR", &msg);
-                        self.error = Some(msg);
+                        self.fail("ERROR", msg);
                         return;
                     }
                 }
@@ -730,8 +752,7 @@ impl Recorder {
             }
             f => {
                 let msg = tf!("Format non pris en charge : {:?}", f);
-                crate::logger::log("ERROR", &msg);
-                self.error = Some(msg);
+                self.fail("ERROR", msg);
                 return;
             }
         };
@@ -739,8 +760,7 @@ impl Recorder {
             Ok(s) => {
                 if let Err(e) = s.play() {
                     let msg = tf!("Impossible de démarrer la carte « {actual_name} » : {e}");
-                    crate::logger::log("ERROR", &msg);
-                    self.error = Some(msg);
+                    self.fail("ERROR", msg);
                     return;
                 }
                 crate::logger::log(
@@ -753,13 +773,11 @@ impl Recorder {
                     ),
                 );
                 self.stream = Some(Capture::new(s));
-                self.armed_device = device.to_string();
                 self.error = None;
             }
             Err(e) => {
                 let msg = tf!("Carte acquisition « {actual_name} » : {e}");
-                crate::logger::log("ERROR", &msg);
-                self.error = Some(msg);
+                self.fail("ERROR", msg);
             }
         }
     }
@@ -797,6 +815,8 @@ impl Recorder {
                     l.store(0f32.to_bits(), Ordering::Relaxed);
                 }
                 self.error = Some(e.clone());
+                // Une prise coupée laisse son message : il dit où est ce qui a pu être écrit.
+                (self.absent, self.tried) = (!self.is_recording(), Some(Instant::now()));
                 cut = cut.or(Some(e));
             }
         }

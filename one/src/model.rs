@@ -339,6 +339,9 @@ pub struct PlaylistItem {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub over_bed: bool,
     pub command: Option<Command>,
+    /// Extrait d'une chanson, réduit à son refrain (refrain.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub refrain: bool,
     pub refrain_only: bool,
     pub skip_intro: bool,
     pub sequence_id: Option<u64>,
@@ -389,6 +392,7 @@ impl Default for PlaylistItem {
             stop_bed: false,
             over_bed: false,
             command: None,
+            refrain: false,
             refrain_only: false,
             skip_intro: false,
             sequence_id: None,
@@ -505,16 +509,26 @@ impl PlaylistItem {
             self.marks.end
         }
     }
+    /// Refrain seul : par le bouton « Refrain » (`button`) ou par la case de cet objet.
+    pub fn chorus(&self, button: bool) -> bool {
+        (button || self.refrain_only) && self.kind == ItemKind::Song && self.marks.refrain_out > self.marks.refrain_in
+    }
+    /// Points de mix de cette chanson réduite à son refrain. Le fondu d'entrée est fait pour le Début : ici, on part d'ailleurs.
+    pub fn chorus_marks(&self) -> Marks {
+        let m = &self.marks;
+        Marks { start: m.refrain_in, end: m.refrain_out, intro: 0.0, outro: 0.0, fade_in: 0.0, ..m.clone() }
+    }
     pub fn intro_len(&self) -> f64 {
-        if self.marks.intro > self.marks.start {
+        if self.marks.intro > self.marks.start && !self.chorus(false) {
             self.marks.intro - self.marks.start
         } else {
             0.0
         }
     }
     /// Fichier qui n'a pas de fiche dans la base : ses points réglés à la main sont retenus par `Database::bed_presets`.
+    /// Ceux d'un refrain ne valent que pour lui, pas pour le fichier de la chanson.
     pub fn external(&self) -> bool {
-        matches!(self.kind, ItemKind::Bed | ItemKind::Overlay | ItemKind::File) && self.song_id.is_none() && !self.path.trim().is_empty() && !self.path.contains("://")
+        !self.refrain && matches!(self.kind, ItemKind::Bed | ItemKind::Overlay | ItemKind::File) && self.song_id.is_none() && !self.path.trim().is_empty() && !self.path.contains("://")
     }
     fn mixed_as(&self, o: &PlaylistItem) -> bool {
         self.marks == o.marks && self.fade_out == o.fade_out && self.volume == o.volume
@@ -572,6 +586,9 @@ impl PlaylistItem {
             ItemKind::Template => parts.push(t!("Modèle : généré au passage à l'antenne").into()),
             ItemKind::Comment => return String::new(),
             _ => {}
+        }
+        if self.refrain {
+            parts.push(t!("Refrain").into());
         }
         if self.over_bed && self.kind != ItemKind::Overlay {
             parts.push(t!("Superposition").into());
@@ -1006,6 +1023,13 @@ impl Database {
     }
 }
 
+
+/// Même fichier : ni les majuscules ni le sens des barres ne comptent.
+pub fn same_path(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim().as_bytes(), b.trim().as_bytes());
+    let c = |x: u8| if x == b'/' { b'\\' } else { x.to_ascii_lowercase() };
+    !a.is_empty() && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| c(*x) == c(*y))
+}
 
 /// Nom du fichier au bout d'un chemin, même écrit sur un autre système : RT One peut tourner sous Windows
 /// et RT Link sur un Mac.

@@ -348,6 +348,9 @@
  "Copier{sfx}": "Copiar{sfx}",
  "Corbeille": "Papelera",
  "Corbeille : playlists dont la date est passée": "Papelera: playlists cuya fecha ya pasó",
+ "Masquer les explications des fonctions": "Ocultar las explicaciones de las funciones",
+ "Une fois le logiciel connu. Les fonctions, les alertes et les bulles au survol restent.": "Para cuando ya conozca el programa. Las funciones, las alertas y los mensajes al pasar el ratón se mantienen.",
+ "{G_PLUS}  Insérer  ·  encore {more} objet(s) ensuite": "{G_PLUS}  Insertar  ·  {more} elemento(s) más después",
  "Couleurs de l'interface": "Colores de la interfaz",
  "Coupe le micro et lance aussitôt l'objet suivant": "Corta el micro y lanza enseguida el objeto siguiente",
  "Couper la diffusion en cours": "Cortar la emisión en curso",
@@ -1223,7 +1226,7 @@
  "Time stretch {}": "Time stretch {}",
  "Time stretch → {}": "Time stretch → {}",
  "Tirage au sort dans RT One...": "Sorteando en RT One...",
- "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points": "Arrastrar un clip: su inicio  ·  Borde derecho: fundido  ·  Clic derecho: puntos",
+ "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points et voix": "Arrastrar un clip: su inicio  ·  Borde derecho: fundido  ·  Clic derecho: puntos y voz",
  "Tiré au sort à chaque passage, dans le groupe choisi": "Sorteado en cada emisión, en el grupo elegido",
  "Titre": "Título",
  "Titre affiché": "Título mostrado",
@@ -1872,5 +1875,11 @@
  "La liaison avec {at} est chiffrée, avec un certificat que RT One a fabriqué lui-même. Acceptez-le si vous réglez cette liaison pour la première fois, si RT Link vient d'être mis à jour, ou si RT One vient d'être réinstallé. Sinon, quelqu'un se fait peut-être passer pour lui.\nEmpreinte : {print}": "La conexión con {at} está cifrada con un certificado creado por el propio RT One. Acéptelo si configura esta conexión por primera vez, si RT Link acaba de actualizarse o si RT One acaba de reinstalarse. Si no, puede que alguien se esté haciendo pasar por él.\nHuella: {print}",
  "Statistiques d'utilisation": "Estadísticas de uso",
  "Compter cet ordinateur parmi les utilisateurs": "Contar este ordenador entre los usuarios",
- "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "Es solo para saber cuántas personas usan el programa, nada más. Una vez al día, envía su nombre, su versión, el sistema (Windows, Mac o Linux) y si es la primera vez del mes. Ningún nombre de persona, ningún identificador, nada sobre su radio."
+ "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "Es solo para saber cuántas personas usan el programa, nada más. Una vez al día, envía su nombre, su versión, el sistema (Windows, Mac o Linux) y si es la primera vez del mes. Ningún nombre de persona, ningún identificador, nada sobre su radio.",
+ "REFRAIN : {name}": "ESTRIBILLO: {name}",
+ "Ajouter le refrain avant": "Añadir el estribillo antes",
+ "Découper le refrain": "Recortar al estribillo",
+ "Ajouté avant la chanson : {}": "Añadido antes de la canción: {}",
+ "macOS refuse le micro à ce programme : autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis relancez-le": "macOS bloquea el micrófono para este programa: autorícelo en Ajustes del Sistema > Privacidad y seguridad > Micrófono y vuelva a abrirlo",
+ "On peut aussi les glisser ici depuis un dossier ouvert": "También se pueden arrastrar aquí desde una carpeta abierta"
 }

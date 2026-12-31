@@ -348,6 +348,9 @@
  "Copier{sfx}": "Copier{sfx}",
  "Corbeille": "Corbeille",
  "Corbeille : playlists dont la date est passée": "Corbeille : playlists dont la date est passée",
+ "Masquer les explications des fonctions": "Masquer les explications des fonctions",
+ "Une fois le logiciel connu. Les fonctions, les alertes et les bulles au survol restent.": "Une fois le logiciel connu. Les fonctions, les alertes et les bulles au survol restent.",
+ "{G_PLUS}  Insérer  ·  encore {more} objet(s) ensuite": "{G_PLUS}  Insérer  ·  encore {more} objet(s) ensuite",
  "Couleurs de l'interface": "Couleurs de l'interface",
  "Coupe le micro et lance aussitôt l'objet suivant": "Coupe le micro et lance aussitôt l'objet suivant",
  "Couper la diffusion en cours": "Couper la diffusion en cours",
@@ -1223,7 +1226,7 @@
  "Time stretch {}": "Time stretch {}",
  "Time stretch → {}": "Time stretch → {}",
  "Tirage au sort dans RT One...": "Tirage au sort dans RT One...",
- "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points": "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points",
+ "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points et voix": "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points et voix",
  "Tiré au sort à chaque passage, dans le groupe choisi": "Tiré au sort à chaque passage, dans le groupe choisi",
  "Titre": "Titre",
  "Titre affiché": "Titre affiché",
@@ -1872,5 +1875,11 @@
  "La liaison avec {at} est chiffrée, avec un certificat que RT One a fabriqué lui-même. Acceptez-le si vous réglez cette liaison pour la première fois, si RT Link vient d'être mis à jour, ou si RT One vient d'être réinstallé. Sinon, quelqu'un se fait peut-être passer pour lui.\nEmpreinte : {print}": "La liaison avec {at} est chiffrée, avec un certificat que RT One a fabriqué lui-même. Acceptez-le si vous réglez cette liaison pour la première fois, si RT Link vient d'être mis à jour, ou si RT One vient d'être réinstallé. Sinon, quelqu'un se fait peut-être passer pour lui.\nEmpreinte : {print}",
  "Statistiques d'utilisation": "Statistiques d'utilisation",
  "Compter cet ordinateur parmi les utilisateurs": "Compter cet ordinateur parmi les utilisateurs",
- "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio."
+ "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.",
+ "REFRAIN : {name}": "REFRAIN : {name}",
+ "Ajouter le refrain avant": "Ajouter le refrain avant",
+ "Découper le refrain": "Découper le refrain",
+ "Ajouté avant la chanson : {}": "Ajouté avant la chanson : {}",
+ "macOS refuse le micro à ce programme : autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis relancez-le": "macOS refuse le micro à ce programme : autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis relancez-le",
+ "On peut aussi les glisser ici depuis un dossier ouvert": "On peut aussi les glisser ici depuis un dossier ouvert"
 }

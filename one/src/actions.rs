@@ -57,7 +57,7 @@ fn skip_edit(ui: &mut Ui, s: &mut SkipIf, w: f32) {
         }
     });
     if *s != SkipIf::default() {
-        note(ui, t!("Un objet éliminé n'est pas diffusé et ses actions ne sont pas exécutées."));
+        hint(ui, t!("Un objet éliminé n'est pas diffusé et ses actions ne sont pas exécutées."));
     }
 }
 
@@ -157,7 +157,7 @@ impl App {
             let foot = 40.0;
             let w = ui.available_width();
             if st.alone {
-                note(ui, t!("S'exécute dès que la playlist arrive dessus, sans rien diffuser."));
+                hint(ui, t!("S'exécute dès que la playlist arrive dessus, sans rien diffuser."));
             } else {
                 ui.add(egui::Label::new(egui::RichText::new(&st.title).font(bold(13.0)).color(ACCENT_TEXT())).truncate());
                 let count = |l: &[Command]| if l.is_empty() { String::new() } else { format!(" ({})", l.len()) };

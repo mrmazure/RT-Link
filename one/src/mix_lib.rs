@@ -150,7 +150,7 @@ impl MixLib {
             segmented(ui, &[(Tab::Songs, t!("Chansons")), (Tab::Jingles, t!("Jingles")), (Tab::Files, t!("Fichiers"))], &mut self.tab, LIB_W, 3);
             field(ui, &mut self.q, LIB_W, t!("Recherche"), false);
             let go = btn(ui, Look::Neutral, &tf!("{G_FOLDER}  Importer des fichiers"), vec2(LIB_W, 30.0), true)
-                .on_hover_text(t!("On peut aussi les glisser ici depuis l'explorateur de Windows"))
+                .on_hover_text(if cfg!(windows) { t!("On peut aussi les glisser ici depuis l'explorateur de Windows") } else { t!("On peut aussi les glisser ici depuis un dossier ouvert") })
                 .clicked();
             if let Some(files) = crate::pick::audio("mix_lib").files(go) {
                 self.add_files(files);

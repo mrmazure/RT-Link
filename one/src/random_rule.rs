@@ -536,7 +536,7 @@ pub fn edit_jingle(ui: &mut Ui, r: &mut RandomRule, families: &[String], groups:
     let w = WIDTH - 32.0;
     ui.set_width(w);
     ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-    note(ui, t!("Cochez une ou plusieurs familles, un ou plusieurs groupes. Un fichier actif sera tiré au sort lors de l'élaboration."));
+    hint(ui, t!("Cochez une ou plusieurs familles, un ou plusieurs groupes. Un fichier actif sera tiré au sort lors de l'élaboration."));
     let (found, active, limited) = count(r);
     card(ui, w, 0.0, |ui, w| {
         let c = if found == 0 { BAD() } else { OK() };

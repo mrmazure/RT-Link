@@ -60,6 +60,10 @@ fn tables() -> &'static [Texts; LANGS.len()] {
                     None => {}
                 }
             }
+            // Sur Mac, ces raccourcis se font avec la touche Pomme. « Ctrl » seul (cartoucheur) reste Ctrl.
+            if cfg!(target_os = "macos") && !cfg!(test) {
+                all.values_mut().filter(|v| v.contains("Ctrl")).for_each(|v| *v = v.replace("Ctrl+", "Cmd+").replace("Ctrl/", "Cmd/"));
+            }
             // Gardés jusqu'à la fin du programme : un texte affiché est un simple `&'static str`.
             all.into_iter().map(|(k, v)| (&*k.leak(), &*v.leak())).collect()
         })

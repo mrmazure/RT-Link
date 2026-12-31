@@ -348,6 +348,9 @@
  "Copier{sfx}": "コピー{sfx}",
  "Corbeille": "ゴミ箱",
  "Corbeille : playlists dont la date est passée": "ゴミ箱: 日付を過ぎたプレイリスト",
+ "Masquer les explications des fonctions": "機能の説明文を隠す",
+ "Une fois le logiciel connu. Les fonctions, les alertes et les bulles au survol restent.": "ソフトに慣れた方向けです。機能、警告、マウスを重ねたときのヒントは残ります。",
+ "{G_PLUS}  Insérer  ·  encore {more} objet(s) ensuite": "{G_PLUS}  挿入  ·  この後さらに{more}件",
  "Couleurs de l'interface": "インターフェースの色",
  "Coupe le micro et lance aussitôt l'objet suivant": "マイクを切り、すぐに次の項目を再生します",
  "Couper la diffusion en cours": "再生中の放送をカット",
@@ -1223,7 +1226,7 @@
  "Time stretch {}": "タイムストレッチ {}",
  "Time stretch → {}": "タイムストレッチ → {}",
  "Tirage au sort dans RT One...": "RT Oneで抽選しています...",
- "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points": "クリップをドラッグ: 開始位置  ·  右端: フェード  ·  右クリック: ポイント",
+ "Tirer un clip : son départ  ·  Bord droit : fondu  ·  Clic droit : points et voix": "クリップをドラッグ: 開始位置  ·  右端: フェード  ·  右クリック: ポイントと音声",
  "Tiré au sort à chaque passage, dans le groupe choisi": "放送のたびに、選んだグループから抽選します",
  "Titre": "タイトル",
  "Titre affiché": "表示タイトル",
@@ -1872,5 +1875,11 @@
  "La liaison avec {at} est chiffrée, avec un certificat que RT One a fabriqué lui-même. Acceptez-le si vous réglez cette liaison pour la première fois, si RT Link vient d'être mis à jour, ou si RT One vient d'être réinstallé. Sinon, quelqu'un se fait peut-être passer pour lui.\nEmpreinte : {print}": "{at} との接続は、RT One自身が作成した証明書で暗号化されています。この接続を初めて設定する場合や、RT LinkのアップデートまたはRT Oneの再インストールの直後であれば許可してください。それ以外の場合、誰かがRT Oneになりすましている可能性があります。\nフィンガープリント：{print}",
  "Statistiques d'utilisation": "利用統計",
  "Compter cet ordinateur parmi les utilisateurs": "このパソコンを利用者数に含める",
- "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "プログラムの利用者数を知るためだけのもので、それ以外の目的はありません。1日に1回、プログラム名、バージョン、システム（Windows、Mac、Linux）、その月で初めてかどうかを送信します。個人名や識別子、放送局に関する情報は一切送信しません。"
+ "C'est juste pour savoir combien de personnes utilisent le programme, rien de plus. Une fois par jour, il envoie son nom, sa version, le système (Windows, Mac ou Linux) et si c'est la première fois du mois. Aucun nom de personne, aucun identifiant, rien sur votre radio.": "プログラムの利用者数を知るためだけのもので、それ以外の目的はありません。1日に1回、プログラム名、バージョン、システム（Windows、Mac、Linux）、その月で初めてかどうかを送信します。個人名や識別子、放送局に関する情報は一切送信しません。",
+ "REFRAIN : {name}": "サビ：{name}",
+ "Ajouter le refrain avant": "サビを前に追加",
+ "Découper le refrain": "サビだけに切り出す",
+ "Ajouté avant la chanson : {}": "曲の前に追加しました：{}",
+ "macOS refuse le micro à ce programme : autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis relancez-le": "macOSがこのプログラムのマイク使用を許可していません。システム設定 > プライバシーとセキュリティ > マイクで許可してから、再起動してください",
+ "On peut aussi les glisser ici depuis un dossier ouvert": "開いているフォルダーからここへドラッグすることもできます"
 }

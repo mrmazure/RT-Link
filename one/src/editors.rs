@@ -469,7 +469,7 @@ impl App {
                     } else {
                         t!("Glisser un point : le déplacer  ·  Molette : zoom  ·  Clic droit : insérer")
                     };
-                    small_label(ui, help);
+                    small_hint(ui, help);
                     right(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         let span = ps.zoom.1 - ps.zoom.0;
